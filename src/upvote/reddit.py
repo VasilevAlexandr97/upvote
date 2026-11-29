@@ -1,14 +1,15 @@
 import json
+import sys
 from argparse import ArgumentParser
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from os import environ
 from pathlib import Path
-from sys import platform
 from tempfile import NamedTemporaryFile
 from textwrap import wrap
-from typing import Literal
+from typing import Literal, TextIO
 from urllib.parse import urljoin, urlsplit
 
+from openai import OpenAI
 from selenium.common.exceptions import (
     DetachedShadowRootException,
     InvalidArgumentException,
@@ -28,6 +29,7 @@ from seleniumbase import SB, BaseCase
 
 from upvote.config import RedditConfig, load_config
 from upvote.delay import RandomDelay
+from upvote.translation import POLZA_BASE_URL, REQUEST_TIMEOUT, PolzaTitleTranslator
 
 START_URL = "https://www.reddit.com/r/AskReddit/rising"
 LOGIN_URL = "https://reddit.com/login"
@@ -327,6 +329,34 @@ def format_posts_table(posts: list[RedditPost]) -> str:
     return "\n".join(lines)
 
 
+def print_posts(
+    posts: list[RedditPost],
+    *,
+    stdout: TextIO,
+    stderr: TextIO,
+    translator: PolzaTitleTranslator | None = None,
+) -> None:
+    print(f"Найдено постов: {len(posts)}.", file=stdout, flush=True)
+    titles = (
+        translator.translate([post.title for post in posts])
+        if translator is not None
+        else [None] * len(posts)
+    )
+    if missing := titles.count(None):
+        warning = (
+            "Не удалось перевести заголовки через Polza."
+            if translator is not None
+            else "Укажите POLZA_KEY в окружении для перевода заголовков."
+        )
+        print(f"{warning} Показано оригиналов: {missing}.", file=stderr)
+
+    table_posts = [
+        replace(post, title=title) if title is not None else post
+        for post, title in zip(posts, titles, strict=True)
+    ]
+    print(format_posts_table(table_posts), file=stdout)
+
+
 def main() -> None:
     parser = ArgumentParser(description="Вход в Reddit и сбор постов AskReddit Rising.")
     parser.add_argument(
@@ -335,7 +365,7 @@ def main() -> None:
         help="показать Chrome для ручного подтверждения входа",
     )
     args = parser.parse_args()
-    use_xvfb = platform == "linux" and not args.headed
+    use_xvfb = sys.platform == "linux" and not args.headed
     display_variables = ("DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET")
     desktop_environment = (
         {name: environ.pop(name) for name in display_variables if name in environ}
@@ -364,8 +394,6 @@ def main() -> None:
             if driver is None:
                 raise RuntimeError("Драйвер Chrome не запущен.")
             posts = RedditParser(driver).parse()
-            print(f"Найдено постов: {len(posts)}.")
-            print(format_posts_table(posts))
     except ValueError as error:
         raise SystemExit(str(error)) from None
     except TimeoutException as error:
@@ -375,6 +403,21 @@ def main() -> None:
             for name in display_variables:
                 environ.pop(name, None)
             environ.update(desktop_environment)
+
+    api_key = environ.get("POLZA_KEY", "").strip()
+    if not api_key:
+        print_posts(posts, stdout=sys.stdout, stderr=sys.stderr)
+        return
+
+    with OpenAI(
+        api_key=api_key, base_url=POLZA_BASE_URL, timeout=REQUEST_TIMEOUT, max_retries=0
+    ) as client:
+        print_posts(
+            posts,
+            stdout=sys.stdout,
+            stderr=sys.stderr,
+            translator=PolzaTitleTranslator(client),
+        )
 
 
 if __name__ == "__main__":

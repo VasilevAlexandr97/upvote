@@ -1,3 +1,4 @@
+from io import StringIO
 from unittest.mock import Mock, call
 
 import pytest
@@ -13,7 +14,9 @@ from upvote.reddit import (
     RedditParser,
     RedditPost,
     format_posts_table,
+    print_posts,
 )
+from upvote.translation import PolzaTitleTranslator
 
 
 def make_card(number: int) -> Mock:
@@ -106,6 +109,55 @@ def test_format_posts_table_includes_title_count_and_link() -> None:
         "",
         "continued",
         "",
+    ]
+
+
+def test_print_posts_shows_translations_and_keeps_original_on_failure() -> None:
+    posts = [
+        RedditPost("Where did you grow up?", "https://www.reddit.com/comments/a/", 12),
+        RedditPost("What changed?", "https://www.reddit.com/comments/b/", 5),
+    ]
+    translator = Mock(spec=PolzaTitleTranslator)
+    translator.translate.return_value = ["Где вы выросли?", None]
+    stdout, stderr = StringIO(), StringIO()
+
+    print_posts(posts, stdout=stdout, stderr=stderr, translator=translator)
+
+    translator.translate.assert_called_once_with([post.title for post in posts])
+    count, header, _, first_row, second_row = stdout.getvalue().splitlines()
+    assert count == "Найдено постов: 2."
+    assert [cell.strip() for cell in header.split("|")] == [
+        "№",
+        "Комментарии",
+        "Заголовок",
+        "Ссылка",
+    ]
+    assert [cell.strip() for cell in first_row.split("|")] == [
+        "1",
+        "12",
+        "Где вы выросли?",
+        posts[0].url,
+    ]
+    assert [cell.strip() for cell in second_row.split("|")] == [
+        "2",
+        "5",
+        "What changed?",
+        posts[1].url,
+    ]
+    assert stderr.getvalue().splitlines() == [
+        "Не удалось перевести заголовки через Polza. Показано оригиналов: 1."
+    ]
+
+
+def test_print_posts_warns_about_missing_polza_key() -> None:
+    posts = [RedditPost("What changed?", "https://www.reddit.com/comments/a/", 5)]
+    stdout, stderr = StringIO(), StringIO()
+
+    print_posts(posts, stdout=stdout, stderr=stderr)
+
+    assert stdout.getvalue() == f"Найдено постов: 1.\n{format_posts_table(posts)}\n"
+    assert stderr.getvalue().splitlines() == [
+        "Укажите POLZA_KEY в окружении для перевода заголовков. Показано оригиналов: 1."
     ]
 
 
