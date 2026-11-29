@@ -1,0 +1,12 @@
+services:
+  upvote:
+    build: .
+    init: true
+    shm_size: 256m
+    env_file:
+      - .env
+    volumes:
+      - reddit-data:/data
+
+volumes:
+  reddit-data:

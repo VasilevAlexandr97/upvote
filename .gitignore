@@ -1,0 +1,39 @@
+# Python-generated files
+__pycache__/
+*.py[cod]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments and tool output
+.venv
+.pytest_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# Local credentials and Reddit session
+.env
+.env.*
+!.env.example
+.reddit-cookies*.json
+.reddit-cookies-*.tmp
+/.aws/
+
+# Browser automation output
+/downloaded_files/
+/archived_files/
+/latest_logs/
+/archived_logs/
+/saved_cookies/
+/.playwright-mcp/
+
+# Local workspace files
+/.agents/
+/.codex/
+/.idea/
+/.vscode/
+.DS_Store
+Thumbs.db
