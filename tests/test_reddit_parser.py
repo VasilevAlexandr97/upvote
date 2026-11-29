@@ -16,7 +16,7 @@ from upvote.reddit import (
     format_posts_table,
     print_posts,
 )
-from upvote.translation import PolzaTitleTranslator
+from upvote.translation import PolzaTitleTranslator, translate_posts
 
 
 def make_card(number: int) -> Mock:
@@ -121,9 +121,13 @@ def test_print_posts_shows_translations_and_keeps_original_on_failure() -> None:
     translator.translate.return_value = ["Где вы выросли?", None]
     stdout, stderr = StringIO(), StringIO()
 
-    print_posts(posts, stdout=stdout, stderr=stderr, translator=translator)
+    translated_posts = translate_posts(posts, translator)
+    print_posts(
+        translated_posts, stdout=stdout, stderr=stderr, translation_enabled=True
+    )
 
     translator.translate.assert_called_once_with([post.title for post in posts])
+    assert [post.title for post in translated_posts] == [post.title for post in posts]
     count, header, _, first_row, second_row = stdout.getvalue().splitlines()
     assert count == "Найдено постов: 2."
     assert [cell.strip() for cell in header.split("|")] == [

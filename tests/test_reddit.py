@@ -27,11 +27,21 @@ CONFIG = RedditConfig(login="example-user", password="example-password")
 
 def test_load_config_reads_credentials() -> None:
     config = load_config(
-        {"REDDIT_LOGIN": " example-user ", "REDDIT_PASSWORD": " pass "}
+        {
+            "REDDIT_LOGIN": " example-user ",
+            "REDDIT_PASSWORD": " pass ",
+            "POLZA_KEY": " example-key ",
+            "SQLITE_PATH": "data/posts.sqlite3",
+            "CHROMIUM_BINARY": "/usr/bin/chromium",
+        }
     )
 
     assert config.reddit == RedditConfig(login="example-user", password=" pass ")
+    assert config.polza.api_key == "example-key"
+    assert config.database.path == Path("data/posts.sqlite3")
+    assert config.chromium_binary == "/usr/bin/chromium"
     assert " pass " not in repr(config)
+    assert "example-key" not in repr(config)
 
 
 def test_load_config_requires_credentials() -> None:
@@ -220,13 +230,33 @@ def test_login_restores_saved_session_without_credentials(tmp_path: Path) -> Non
     browser.is_element_present.return_value = True
     browser.get_cookies.return_value = [renewed_cookie]
 
-    RedditLogin(browser, cookies_path, Mock(spec=RandomDelay), timeout=0).login()
+    config = load_config({}, require_reddit_credentials=False)
+    RedditLogin(browser, cookies_path, Mock(spec=RandomDelay), timeout=0).login(
+        config.reddit
+    )
 
     browser.goto.assert_called_once_with("https://www.reddit.com/r/AskReddit/rising")
     assert browser.driver.mock_calls == [call.add_cookie(saved_cookie), call.refresh()]
     browser.is_element_present.assert_called_once_with(ACCOUNT_PROFILE)
     browser.click.assert_not_called()
     assert json.loads(cookies_path.read_text()) == [renewed_cookie]
+
+
+def test_login_requires_credentials_when_session_is_missing(tmp_path: Path) -> None:
+    browser = Mock(spec=BaseCase)
+    browser.is_text_visible.return_value = False
+    browser.get_cookie.return_value = None
+    browser.get_cookies.return_value = []
+    config = load_config({}, require_reddit_credentials=False)
+    login = RedditLogin(
+        browser, tmp_path / ".reddit-cookies.json", Mock(spec=RandomDelay)
+    )
+
+    with pytest.raises(ValueError, match="REDDIT_LOGIN и REDDIT_PASSWORD"):
+        login.login(config.reddit)
+
+    browser.goto.assert_called_once_with("https://www.reddit.com/r/AskReddit/rising")
+    browser.click.assert_not_called()
 
 
 def test_login_keeps_start_page_if_session_exists(tmp_path: Path) -> None:

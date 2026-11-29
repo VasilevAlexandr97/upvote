@@ -18,19 +18,22 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     && apt-get install -y --no-install-recommends \
         chromium chromium-driver fonts-liberation libtk8.6 xauth xvfb
 
-RUN useradd --create-home --uid 10001 --user-group upvote \
+ARG UPVOTE_UID=1000
+RUN useradd --create-home --uid "$UPVOTE_UID" --user-group upvote \
     && install -d -o upvote -g upvote -m 0700 /data
 
 ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONPATH=/app/src \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
-    CHROMIUM_BINARY=/usr/bin/chromium
+    CHROMIUM_BINARY=/usr/bin/chromium \
+    SQLITE_PATH=/data/upvote.sqlite3
 
 COPY --from=dependencies /app/.venv /app/.venv
+COPY --from=dependencies /app/pyproject.toml /app/pyproject.toml
 RUN chown upvote:upvote /app/.venv/lib/python3.14/site-packages/seleniumbase/drivers
 COPY src/ /app/src/
 
 WORKDIR /data
 USER upvote
-ENTRYPOINT ["python", "-m", "upvote.reddit"]
+ENTRYPOINT ["python", "-m", "upvote.main"]

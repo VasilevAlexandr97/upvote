@@ -22,6 +22,11 @@ htmlcov/
 .reddit-cookies-*.tmp
 /.aws/
 
+# Local application data
+/data/
+/upvote.sqlite3
+/upvote.sqlite3-*
+
 # Browser automation output
 /downloaded_files/
 /archived_files/

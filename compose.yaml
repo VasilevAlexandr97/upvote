@@ -1,12 +1,29 @@
+x-upvote: &upvote
+  image: ${COMPOSE_PROJECT_NAME}-upvote
+  build:
+    context: .
+    args:
+      UPVOTE_UID: ${UPVOTE_UID:-1000}
+  env_file:
+    - .env
+  volumes:
+    - type: bind
+      source: ./data
+      target: /data
+      bind:
+        create_host_path: false
+
 services:
+  migrate:
+    <<: *upvote
+    pull_policy: never
+    entrypoint: ["alembic", "-c", "/app/pyproject.toml"]
+    command: ["upgrade", "head"]
+
   upvote:
-    build: .
+    <<: *upvote
     init: true
     shm_size: 256m
-    env_file:
-      - .env
-    volumes:
-      - reddit-data:/data
-
-volumes:
-  reddit-data:
+    depends_on:
+      migrate:
+        condition: service_completed_successfully

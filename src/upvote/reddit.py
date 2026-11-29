@@ -1,15 +1,10 @@
 import json
-import sys
-from argparse import ArgumentParser
-from dataclasses import dataclass, replace
-from os import environ
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from textwrap import wrap
 from typing import Literal, TextIO
 from urllib.parse import urljoin, urlsplit
 
-from openai import OpenAI
 from selenium.common.exceptions import (
     DetachedShadowRootException,
     InvalidArgumentException,
@@ -25,11 +20,11 @@ from selenium.webdriver.remote.shadowroot import ShadowRoot
 from selenium.webdriver.remote.webdriver import WebDriver
 from selenium.webdriver.remote.webelement import WebElement
 from selenium.webdriver.support.wait import WebDriverWait
-from seleniumbase import SB, BaseCase
+from seleniumbase import BaseCase
 
 from upvote.config import RedditConfig, load_config
 from upvote.delay import RandomDelay
-from upvote.translation import POLZA_BASE_URL, REQUEST_TIMEOUT, PolzaTitleTranslator
+from upvote.posts import RedditPost
 
 START_URL = "https://www.reddit.com/r/AskReddit/rising"
 LOGIN_URL = "https://reddit.com/login"
@@ -71,7 +66,10 @@ class RedditLogin:
             self.browser.is_text_visible(NETWORK_BLOCK_TEXT, "body")
             or not self._has_session_cookie()
         ):
-            self._submit_form(config if config is not None else load_config().reddit)
+            if config is None:
+                config = load_config(require_reddit_credentials=False).reddit
+            config.validate_credentials()
+            self._submit_form(config)
 
         self._save_cookies()
 
@@ -240,13 +238,6 @@ class RedditLogin:
             Path(temporary_file.name).replace(self.cookies_path)
 
 
-@dataclass(frozen=True)
-class RedditPost:
-    title: str
-    url: str
-    comment_count: int
-
-
 class RedditParser:
     def __init__(
         self,
@@ -314,7 +305,7 @@ class RedditParser:
 def format_posts_table(posts: list[RedditPost]) -> str:
     rows = [("№", "Комментарии", "Заголовок", "Ссылка")]
     for number, post in enumerate(posts, start=1):
-        title = " ".join(post.title.split())
+        title = " ".join((post.translated_title or post.title).split())
         first_line, *remaining_lines = wrap(title, width=64) or [""]
         rows.append((str(number), str(post.comment_count), first_line, post.url))
         rows.extend(("", "", line, "") for line in remaining_lines)
@@ -334,91 +325,15 @@ def print_posts(
     *,
     stdout: TextIO,
     stderr: TextIO,
-    translator: PolzaTitleTranslator | None = None,
+    translation_enabled: bool = False,
 ) -> None:
     print(f"Найдено постов: {len(posts)}.", file=stdout, flush=True)
-    titles = (
-        translator.translate([post.title for post in posts])
-        if translator is not None
-        else [None] * len(posts)
-    )
-    if missing := titles.count(None):
+    if missing := sum(post.translated_title is None for post in posts):
         warning = (
             "Не удалось перевести заголовки через Polza."
-            if translator is not None
+            if translation_enabled
             else "Укажите POLZA_KEY в окружении для перевода заголовков."
         )
         print(f"{warning} Показано оригиналов: {missing}.", file=stderr)
 
-    table_posts = [
-        replace(post, title=title) if title is not None else post
-        for post, title in zip(posts, titles, strict=True)
-    ]
-    print(format_posts_table(table_posts), file=stdout)
-
-
-def main() -> None:
-    parser = ArgumentParser(description="Вход в Reddit и сбор постов AskReddit Rising.")
-    parser.add_argument(
-        "--headed",
-        action="store_true",
-        help="показать Chrome для ручного подтверждения входа",
-    )
-    args = parser.parse_args()
-    use_xvfb = sys.platform == "linux" and not args.headed
-    display_variables = ("DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET")
-    desktop_environment = (
-        {name: environ.pop(name) for name in display_variables if name in environ}
-        if use_xvfb
-        else {}
-    )
-    try:
-        with SB(
-            uc=True,
-            headed=args.headed,
-            headless=not (args.headed or use_xvfb),
-            xvfb=use_xvfb,
-            chromium_arg="ozone-platform=x11" if use_xvfb else None,
-            binary_location=environ.get("CHROMIUM_BINARY"),
-            locale_code="en-US",
-            page_load_strategy="eager",
-        ) as browser:
-            display = environ.get("DISPLAY")
-            if use_xvfb and (
-                not display or display == desktop_environment.get("DISPLAY")
-            ):
-                raise SystemExit("Не удалось запустить отдельный дисплей Xvfb.")
-            RedditLogin(browser, timeout=120 if args.headed else 30).login()
-            print(f"Cookies сохранены в {COOKIES_FILE}.")
-            driver: WebDriver | None = browser.driver
-            if driver is None:
-                raise RuntimeError("Драйвер Chrome не запущен.")
-            posts = RedditParser(driver).parse()
-    except ValueError as error:
-        raise SystemExit(str(error)) from None
-    except TimeoutException as error:
-        raise SystemExit(error.msg) from None
-    finally:
-        if use_xvfb:
-            for name in display_variables:
-                environ.pop(name, None)
-            environ.update(desktop_environment)
-
-    api_key = environ.get("POLZA_KEY", "").strip()
-    if not api_key:
-        print_posts(posts, stdout=sys.stdout, stderr=sys.stderr)
-        return
-
-    with OpenAI(
-        api_key=api_key, base_url=POLZA_BASE_URL, timeout=REQUEST_TIMEOUT, max_retries=0
-    ) as client:
-        print_posts(
-            posts,
-            stdout=sys.stdout,
-            stderr=sys.stderr,
-            translator=PolzaTitleTranslator(client),
-        )
-
-
-if __name__ == "__main__":
-    main()
+    print(format_posts_table(posts), file=stdout)
