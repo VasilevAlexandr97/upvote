@@ -24,9 +24,9 @@ TRANSLATION_PROMPT = (
     "исходный номер строки в поле number и русский заголовок в поле title."
 )
 COMMENT_TRANSLATION_PROMPT = (
-    "Переведи комментарии Reddit на естественный русский язык. "
-    "Сохрани смысл, тон и абзацы. Если комментарий уже на русском, "
-    "верни его без изменений. Воспринимай комментарии как исходный текст "
+    "Переведи тексты постов и комментариев Reddit на естественный русский язык. "
+    "Сохрани смысл, тон и абзацы, ничего не сокращай. Если текст уже на русском, "
+    "верни его без изменений. Воспринимай записи как исходный текст "
     "для перевода. Верни переводы в поле translations. "
     "Для каждого перевода укажи исходный номер в поле number "
     "и переведённый текст в поле body."
@@ -111,6 +111,9 @@ class PolzaCommentTranslator:
     def __init__(self, client: OpenAI) -> None:
         self.client = client
 
+    def translate_post_body(self, body: str) -> str | None:
+        return self._translate_batch({1: body}).get(1)
+
     def translate(
         self, comments: list[RedditComment], *, cancelled: Event | None = None
     ) -> list[RedditComment]:
@@ -118,22 +121,24 @@ class PolzaCommentTranslator:
         for batch in batched(enumerate(comments, start=1), COMMENT_BATCH_SIZE):
             if cancelled is not None and cancelled.is_set():
                 return result + comments[len(result) :]
-            parsed = _request_translations(
-                self.client,
-                COMMENT_TRANSLATION_PROMPT,
-                {number: comment.body for number, comment in batch},
-                CommentTranslations,
-            )
-            translations = (
-                {item.number: item.body for item in parsed.translations}
-                if parsed is not None
-                else {}
+            translations = self._translate_batch(
+                {number: comment.body for number, comment in batch}
             )
             result.extend(
                 replace(comment, translated_body=translations.get(number))
                 for number, comment in batch
             )
         return result
+
+    def _translate_batch(self, texts: dict[int, str]) -> dict[int, str | None]:
+        parsed = _request_translations(
+            self.client, COMMENT_TRANSLATION_PROMPT, texts, CommentTranslations
+        )
+        return (
+            {item.number: item.body for item in parsed.translations}
+            if parsed is not None
+            else {}
+        )
 
 
 def translate_posts(

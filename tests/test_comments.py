@@ -5,7 +5,12 @@ from selenium.common.exceptions import TimeoutException, WebDriverException
 from selenium.webdriver.remote.webdriver import WebDriver
 from selenium.webdriver.remote.webelement import WebElement
 
-from upvote.comments import CommentLoadError, RedditComment, RedditCommentParser
+from upvote.comments import (
+    CommentLoadError,
+    RedditComment,
+    RedditCommentParser,
+    RedditDiscussion,
+)
 from upvote.delay import RandomDelay
 from upvote.posts import RedditPost
 
@@ -48,20 +53,21 @@ def test_parser_paginates_and_keeps_first_30_unique_direct_replies() -> None:
     second = first + [row(number, score=str(40 - number)) for number in range(20, 34)]
     driver = Mock(spec=WebDriver)
     driver.execute_script.side_effect = [
-        {"comments": first, "loader": loader},
+        {"comments": first, "loader": loader, "post_body": "The original post body."},
         None,
         {"comments": second, "loader": loader},
     ]
     delay = Mock(spec=RandomDelay)
 
-    comments = RedditCommentParser(driver, delay, timeout=0).parse(POST)
+    discussion = RedditCommentParser(driver, delay, timeout=0).parse(POST)
 
     driver.get.assert_called_once_with(
         "https://www.reddit.com/r/AskReddit/comments/abc/?x=1&sort=top"
     )
     assert driver.execute_script.call_args_list[1].args[1:] == (loader,)
     assert delay.wait.call_args_list == [call(), call()]
-    assert comments == [
+    assert discussion.post_body == "The original post body."
+    assert discussion.comments == [
         RedditComment(
             f"t1_c{number}",
             f"Comment {number}",
@@ -80,20 +86,20 @@ def test_parser_preserves_zero_and_negative_scores_and_ignores_missing_scores() 
         "loader": None,
     }
 
-    comments = RedditCommentParser(driver, Mock(spec=RandomDelay), timeout=0).parse(
+    discussion = RedditCommentParser(driver, Mock(spec=RandomDelay), timeout=0).parse(
         POST
     )
 
-    assert [comment.score for comment in comments] == [35, 0, -2, None, None]
+    assert [comment.score for comment in discussion.comments] == [35, 0, -2, None, None]
 
 
 def test_parser_returns_empty_when_reddit_confirms_an_empty_discussion() -> None:
     driver = Mock(spec=WebDriver)
     driver.execute_script.return_value = {"comments": [], "loader": None}
 
-    assert (
-        RedditCommentParser(driver, Mock(spec=RandomDelay), timeout=0).parse(POST) == []
-    )
+    assert RedditCommentParser(driver, Mock(spec=RandomDelay), timeout=0).parse(
+        POST
+    ) == RedditDiscussion([])
     driver.execute_script.assert_called_once()
 
 
@@ -104,7 +110,7 @@ def test_parser_keeps_loaded_comments_if_pagination_stalls() -> None:
 
     assert RedditCommentParser(driver, Mock(spec=RandomDelay), timeout=0).parse(
         POST
-    ) == [RedditComment("t1_c1", "Comment 1", "reader")]
+    ) == RedditDiscussion([RedditComment("t1_c1", "Comment 1", "reader")])
 
 
 @pytest.mark.parametrize(

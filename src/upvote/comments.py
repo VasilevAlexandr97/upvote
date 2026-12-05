@@ -55,7 +55,9 @@ const comments = Array.from(nodes, node => {
         score: hiddenScore ? null : (actionRow?.getAttribute('score') ?? rawScore),
     };
 });
-return {comments, loader};
+const postBody = Array.from(post?.querySelectorAll('[slot="text-body"]') ?? [])
+    .find(element => element.closest('shreddit-post') === post);
+return {comments, loader, post_body: postBody?.innerText.trim() || null};
 """
 _OPEN_NEXT_PAGE = """
 const loader = arguments[0];
@@ -76,6 +78,12 @@ class RedditComment:
     score: int | None = None
 
 
+@dataclass(frozen=True)
+class RedditDiscussion:
+    comments: list[RedditComment]
+    post_body: str | None = None
+
+
 class CommentLoadError(RuntimeError):
     pass
 
@@ -92,6 +100,7 @@ class _CommentRow(TypedDict):
 class _CommentPage(TypedDict):
     comments: list[_CommentRow]
     loader: WebElement | None
+    post_body: str | None
 
 
 def _root_comments(page: _CommentPage, post_id: str) -> dict[str, _CommentRow]:
@@ -111,7 +120,7 @@ class RedditCommentParser:
         self.delay = delay
         self.timeout = timeout
 
-    def parse(self, post: RedditPost) -> list[RedditComment]:
+    def parse(self, post: RedditPost) -> RedditDiscussion:
         try:
             return self._parse(post)
         except TimeoutException:
@@ -119,7 +128,7 @@ class RedditCommentParser:
         except ValueError, WebDriverException:
             raise CommentLoadError("Не удалось открыть обсуждение Reddit.") from None
 
-    def _parse(self, post: RedditPost) -> list[RedditComment]:
+    def _parse(self, post: RedditPost) -> RedditDiscussion:
         url = urlsplit(post.url)
         if url.scheme != "https" or url.hostname not in REDDIT_HOSTS:
             raise ValueError("Некорректная ссылка на пост Reddit.")
@@ -138,6 +147,7 @@ class RedditCommentParser:
         seen_ids: set[str] = set()
         wait = WebDriverWait(self.driver, self.timeout)
         page = wait.until(lambda _: self._read_page(post_id))
+        post_body = page.get("post_body")
         while True:
             roots = _root_comments(page, post_id)
             seen_ids.update(roots)
@@ -155,10 +165,10 @@ class RedditCommentParser:
                     RedditComment(reddit_id, body, row["author"], score=score),
                 )
                 if len(collected) == COMMENT_LIMIT:
-                    return list(collected.values())
+                    return RedditDiscussion(list(collected.values()), post_body)
 
             if page["loader"] is None:
-                return list(collected.values())
+                return RedditDiscussion(list(collected.values()), post_body)
             try:
                 self.driver.execute_script(_OPEN_NEXT_PAGE, page["loader"])
             except StaleElementReferenceException:
@@ -169,7 +179,7 @@ class RedditCommentParser:
                 page = wait.until(lambda _: self._next_page(post_id, seen_ids))
             except TimeoutException:
                 if collected:
-                    return list(collected.values())
+                    return RedditDiscussion(list(collected.values()), post_body)
                 raise
 
     def _read_page(self, post_id: str) -> _CommentPage | Literal[False]:

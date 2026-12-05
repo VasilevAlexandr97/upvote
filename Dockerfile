@@ -16,7 +16,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
     apt-get update \
     && apt-get install -y --no-install-recommends \
-        chromium chromium-driver fonts-liberation libtk8.6 xauth xvfb
+        chromium chromium-driver ffmpeg fonts-dejavu-core fonts-liberation libtk8.6 xauth xvfb
 
 ARG UPVOTE_UID=1000
 RUN useradd --create-home --uid "$UPVOTE_UID" --user-group upvote \

@@ -27,6 +27,9 @@ from upvote.translation import (
     translate_posts,
 )
 from upvote.tui import run_tui
+from upvote.video.export import VideoExporter
+from upvote.video.ffmpeg import FFmpeg
+from upvote.video.speech import PolzaSpeech
 
 
 class UpvoteProvider(Provider):
@@ -36,6 +39,19 @@ class UpvoteProvider(Provider):
     browser = from_context(provides=BaseCase, scope=Scope.REQUEST)
     translator = provide(PolzaTitleTranslator)
     comment_translator = provide(PolzaCommentTranslator)
+    speech = provide(PolzaSpeech)
+
+    @provide
+    def video_exporter(
+        self,
+        config: Config,
+        translator: PolzaTitleTranslator,
+        comment_translator: PolzaCommentTranslator,
+        speech: PolzaSpeech,
+    ) -> VideoExporter:
+        return VideoExporter(
+            config.video, translator, comment_translator, speech, FFmpeg()
+        )
 
     @provide(scope=Scope.REQUEST)
     def delay(self) -> RandomDelay:
@@ -133,7 +149,7 @@ def present_posts(
 
 def main() -> None:
     ArgumentParser(
-        description="Сбор постов AskReddit Rising и просмотр обсуждений."
+        description="Сбор постов AskReddit Rising, просмотр обсуждений и экспорт видео."
     ).parse_args()
     config = load_config(require_reddit_credentials=False)
     translation_enabled = bool(config.polza.api_key)
@@ -158,6 +174,10 @@ def main() -> None:
                         posts,
                         reddit.get(RedditCommentParser),
                         container.get(PolzaCommentTranslator)
+                        if translation_enabled
+                        else None,
+                        video=config.video,
+                        export=container.get(VideoExporter).export
                         if translation_enabled
                         else None,
                     )

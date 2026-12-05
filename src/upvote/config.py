@@ -25,11 +25,20 @@ class DatabaseConfig:
 
 
 @dataclass(frozen=True)
+class VideoConfig:
+    background_dir: Path = Path("assets/background_videos")
+    output_dir: Path = Path("data/videos")
+    font: str = "DejaVuSans.ttf"
+    transition_sound: Path = Path("assets/audio/whoop.mp3")
+
+
+@dataclass(frozen=True)
 class Config:
     reddit: RedditConfig
     polza: PolzaConfig
     database: DatabaseConfig
     chromium_binary: str | None = None
+    video: VideoConfig = field(default_factory=VideoConfig)
 
 
 def load_config(
@@ -47,4 +56,14 @@ def load_config(
         polza=PolzaConfig(api_key=env.get("POLZA_KEY", "").strip()),
         database=DatabaseConfig(path=Path(env.get("SQLITE_PATH") or "upvote.sqlite3")),
         chromium_binary=env.get("CHROMIUM_BINARY"),
+        video=VideoConfig(
+            background_dir=Path(
+                env.get("UPVOTE_BACKGROUND_DIR") or VideoConfig.background_dir
+            ),
+            output_dir=Path(env.get("UPVOTE_VIDEO_DIR") or VideoConfig.output_dir),
+            font=env.get("UPVOTE_VIDEO_FONT") or VideoConfig.font,
+            transition_sound=Path(
+                env.get("UPVOTE_TRANSITION_SOUND") or VideoConfig.transition_sound
+            ),
+        ),
     )

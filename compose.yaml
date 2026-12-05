@@ -7,7 +7,8 @@ x-upvote: &upvote
   env_file:
     - .env
   volumes:
-    - type: bind
+    - &upvote-data
+      type: bind
       source: ./data
       target: /data
       bind:
@@ -24,6 +25,24 @@ services:
     <<: *upvote
     init: true
     shm_size: 256m
+    environment:
+      UPVOTE_BACKGROUND_DIR: /app/assets/background_videos
+      UPVOTE_TRANSITION_SOUND: /app/assets/audio/whoop.mp3
+      UPVOTE_VIDEO_DIR: /data/videos
+    volumes:
+      - *upvote-data
+      - type: bind
+        source: ./assets/background_videos
+        target: /app/assets/background_videos
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./assets/audio
+        target: /app/assets/audio
+        read_only: true
+        bind:
+          create_host_path: false
     depends_on:
       migrate:
         condition: service_completed_successfully
